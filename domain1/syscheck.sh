@@ -1,5 +1,5 @@
 #!/bin/bash
-INTERVAL=4
+INTERVAL=30
 USER_NAME="Raj"
 RED="\e[31m"
 GREEN="\e[32m"
@@ -35,7 +35,7 @@ while true; do
     ps aux --sort=-%cpu | awk  'NR>1 && NR<=4 {print $1, $2, $3, $11}'
     echo ""
     echo "Service Status:"
-    for service in ssh cron; do 
+    for service in ssh nginx cron; do 
         if systemctl is-active --quiet $service; then 
             echo -e "${GREEN}$service: Running${RESET}"
         else

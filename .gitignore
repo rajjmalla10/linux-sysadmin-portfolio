@@ -1,0 +1,5 @@
+*.log
+*.log.1
+*.log.2.gz
+*.gz
+logs/
