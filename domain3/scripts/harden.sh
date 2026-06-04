@@ -6,7 +6,7 @@ echo "[$(date '+%Y-%m-%dT%H:%M:%S')] hardening started" >> "$LOG"
 
 #ssh/ufw Hardening
 SRC="/etc/ssh/sshd_config"
-BACKUP="/etc/ssh/sshd_config.bak"
+BACKUP="/etc/ssh/sshd_config.bak.$(date '+%Y-%m-%dT%H%M%S')"
 PORT='s/^#Port 22/Port 2244/'
 ROOT_LOGIN='s/^#PermitRootLogin prohibit-password/PermitRootLogin no/'
 PASS_AUTH='s/^#PasswordAuthentication yes/PasswordAuthentication no/'
@@ -69,7 +69,6 @@ if sudo ufw --force enable 2>&1 | grep -qi "Firewall is active"; then
     UFW_STATUS=$(sudo ufw status verbose)    
     if [[ "$UFW_STATUS" == *"Status: active"* ]]; then 
         echo "[$(date '+%Y-%m-%dT%H:%M:%S')] Firewall active!!" >> "$LOG"
-        exit 0
     else 
         echo "[$(date '+%Y-%m-%dT%H:%M:%S')] Firewall Inactive!!" >> "$LOG"
         exit 1
@@ -79,8 +78,63 @@ else
     exit 1
 fi
 
+# fail2ban config
+
+if ! command -v fail2ban-client > /dev/null 2>&1; then
+    sudo apt-get install -y fail2ban
+    echo "[$(date '+%Y-%m-%dT%H:%M:%S')] fail2ban installed" >> "$LOG"
+else
+    echo "[$(date '+%Y-%m-%dT%H:%M:%S')] fail2ban already installed" >> "$LOG"
+fi 
+
+sudo tee /etc/fail2ban/jail.local > /dev/null << 'EOF'
+[sshd]
+enabled = true
+port = 2244
+filter = sshd
+logpath = /var/log/auth.log
+maxretry = 5
+findtime = 10m 
+bantime = 1h
+EOF
+echo "[$(date '+%Y-%m-%dT%H:%M:%S')] jail local configured (fail2ban)" >> "$LOG"
 
 
+if ! sudo fail2ban-client -t; then 
+    
+    echo "[$(date '+%Y-%m-%dT%H:%M:%S')] Invalid config" >> "$LOG"
+    exit 1
+fi
 
 
+if ! sudo systemctl enable fail2ban; then
+    echo "[$(date '+%Y-%m-%dT%H:%M:%S')] Enabling Failed" >> "$LOG"
+    exit 1
+fi 
 
+
+if sudo systemctl is-enabled --quiet fail2ban; then 
+    if ! sudo systemctl start fail2ban; then 
+        echo "[$(date '+%Y-%m-%dT%H:%M:%S')] Fail2ban start Failed" >> "$LOG"
+        exit 1
+    fi    
+    echo "[$(date '+%Y-%m-%dT%H:%M:%S')] Fail2ban enable and started" >> "$LOG"
+else
+    echo "[$(date '+%Y-%m-%dT%H:%M:%S')] fail2ban enable verification failed" >> "$LOG"
+    exit 1
+fi 
+
+if ! sudo systemctl is-active --quiet fail2ban; then 
+    echo "[$(date '+%Y-%m-%dT%H:%M:%S')] fail2ban active verification failed " >> "$LOG"
+    exit 1
+fi 
+
+if ! sudo fail2ban-client status sshd &> /dev/null; then 
+    echo "[$(date '+%Y-%m-%dT%H:%M:%S')] sshd jail failed" >> "$LOG"
+    exit 1
+fi    
+
+echo "Hardening Complete " 
+echo "[$(date '+%Y-%m-%dT%H:%M:%S')] Hardening complete " >> "$LOG"
+exit 0
+     
